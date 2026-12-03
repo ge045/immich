@@ -151,6 +151,33 @@ const checkSharedLinkAccess = async (
   }
 };
 
+// frameviews (ginfra#193): with IMMICH_PARTNER_WRITE=true a partner gets the owner's write rights
+// (asset.update, asset.delete, asset.edit.*) on the assets shared with them; requireAssetOwner keeps
+// what stays owner-only (asset.service: permanent delete, favorite, visibility, live photo, duplicates)
+const isPartnerWriteEnabled = () => process.env.IMMICH_PARTNER_WRITE === 'true';
+
+const checkOwnerOrPartnerWriteAccess = async (access: AccessRepository, auth: AuthDto, ids: Set<string>) => {
+  const isOwner = await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+  if (!isPartnerWriteEnabled()) {
+    return isOwner;
+  }
+
+  const isPartner = await access.asset.checkPartnerAccess(auth.user.id, ids.difference(isOwner));
+  return isOwner.union(isPartner);
+};
+
+export const requireAssetOwner = async (access: AccessRepository, auth: AuthDto, ids: string[], action: string) => {
+  if (!isPartnerWriteEnabled()) {
+    return;
+  }
+
+  const idSet = new Set(ids);
+  const isOwner = await access.asset.checkOwnerAccess(auth.user.id, idSet, auth.session?.hasElevatedPermission);
+  if (isOwner.size !== idSet.size) {
+    throw new BadRequestException(`Only the owner may ${action}`);
+  }
+};
+
 const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRequest): Promise<Set<string>> => {
   const { auth, permission, ids } = request;
 
@@ -211,27 +238,15 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
       return isOwner.union(isAlbum).union(isPartner);
     }
 
-    case Permission.AssetUpdate: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
-    }
-
-    case Permission.AssetDelete: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
+    case Permission.AssetUpdate:
+    case Permission.AssetDelete:
+    case Permission.AssetEditGet:
+    case Permission.AssetEditCreate:
+    case Permission.AssetEditDelete: {
+      return await checkOwnerOrPartnerWriteAccess(access, auth, ids);
     }
 
     case Permission.AssetCopy: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
-    }
-
-    case Permission.AssetEditGet: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
-    }
-
-    case Permission.AssetEditCreate: {
-      return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
-    }
-
-    case Permission.AssetEditDelete: {
       return await access.asset.checkOwnerAccess(auth.user.id, ids, auth.session?.hasElevatedPermission);
     }
 

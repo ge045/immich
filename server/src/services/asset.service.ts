@@ -39,7 +39,7 @@ import {
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import type { JobItem, JobOf } from 'src/types.js';
-import { requireElevatedPermission } from 'src/utils/access.js';
+import { requireAssetOwner, requireElevatedPermission } from 'src/utils/access.js';
 import {
   getAssetFiles,
   getDimensions,
@@ -85,6 +85,9 @@ export class AssetService extends BaseService {
 
   async update(auth: AuthDto, id: string, dto: UpdateAssetDto): Promise<AssetResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
+    if (dto.isFavorite !== undefined || dto.visibility !== undefined || dto.livePhotoVideoId !== undefined) {
+      await requireAssetOwner(this.accessRepository, auth, [id], 'change favorite, visibility or live photo');
+    }
 
     const { description, dateTimeOriginal, latitude, longitude, rating, ...rest } = dto;
     const repos = { asset: this.assetRepository, event: this.eventRepository };
@@ -138,6 +141,9 @@ export class AssetService extends BaseService {
       timeZone,
     } = dto;
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids });
+    if (isFavorite !== undefined || visibility !== undefined || duplicateId !== undefined) {
+      await requireAssetOwner(this.accessRepository, auth, ids, 'change favorite, visibility or duplicates');
+    }
 
     const assetDto = omitBy({ isFavorite, visibility, duplicateId }, isUndefined);
     const exifDto = omitBy(
@@ -375,6 +381,9 @@ export class AssetService extends BaseService {
     const { ids, force } = dto;
 
     await this.requireAccess({ auth, permission: Permission.AssetDelete, ids });
+    if (force) {
+      await requireAssetOwner(this.accessRepository, auth, ids, 'delete permanently');
+    }
     await this.assetRepository.updateAll(ids, {
       deletedAt: new Date(),
       status: force ? AssetStatus.Deleted : AssetStatus.Trashed,
